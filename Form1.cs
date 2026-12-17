@@ -33,6 +33,7 @@ namespace subs_check.win.gui
         private string nextCheckTime = null;// 用于存储下次检查时间
         string WebUIapiKey = "CMLiussss";
         int downloading = 0;
+        private bool gistNodesUploadInProgress = false;
         public Form1()
         {
             InitializeComponent();
@@ -867,16 +868,32 @@ namespace subs_check.win.gui
                             string latestVersion = result.Item1;
                             JArray assets = result.Item2;
                             Log($"subs-check.exe 最新版本为: {latestVersion} ");
-                            // 查找Windows i386版本的资源
-                            string downloadUrl = null;
+                            // 根据 Windows 系统架构选择内核资源。
+                            // 64 位系统优先使用 x86_64，并兼容仍提供 i386 资源的旧版内核；
+                            // 32 位系统只使用 i386，避免下载无法运行的 64 位程序。
+                            string[] preferredAssetNames = Environment.Is64BitOperatingSystem
+                                ? new[] { "subs-check_Windows_x86_64.zip", "subs-check_Windows_i386.zip" }
+                                : new[] { "subs-check_Windows_i386.zip" };
 
-                            foreach (var asset in assets)
+                            string downloadUrl = null;
+                            string selectedAssetName = null;
+
+                            foreach (string assetName in preferredAssetNames)
                             {
-                                if (asset["name"].ToString() == "subs-check_Windows_i386.zip")
+                                var matchingAsset = assets.FirstOrDefault(asset =>
+                                    string.Equals((string)asset["name"], assetName, StringComparison.OrdinalIgnoreCase));
+
+                                if (matchingAsset != null)
                                 {
-                                    downloadUrl = asset["browser_download_url"].ToString();
+                                    downloadUrl = (string)matchingAsset["browser_download_url"];
+                                    selectedAssetName = assetName;
                                     break;
                                 }
+                            }
+
+                            if (downloadUrl != null)
+                            {
+                                Log($"已选择适用于当前系统的内核资源: {selectedAssetName}");
                             }
 
                             if (downloadUrl != null)
@@ -1352,6 +1369,93 @@ namespace subs_check.win.gui
             }
         }
         
+        /// <summary>
+        /// 将本轮 all.yaml 作为独立的 nodes.yaml 文件追加/更新到当前 Gist。
+        /// subs-check 核心程序仍负责原有 all.yaml、mihomo.yaml 和 base64.txt 上传；
+        /// 此方法只增加供 Mihomo proxy-providers 使用的纯 proxies 文件。
+        /// </summary>
+        private async Task UploadNodesYamlToGistAsync()
+        {
+            if (gistNodesUploadInProgress || !string.Equals(comboBox1.Text, "gist", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            gistNodesUploadInProgress = true;
+            try
+            {
+                string gistId = textBox2.Text.Trim();
+                string token = textBox3.Text.Trim();
+                if (string.IsNullOrWhiteSpace(gistId) || string.IsNullOrWhiteSpace(token))
+                {
+                    Log("跳过 nodes.yaml 上传：Gist ID 或 GitHub Token 未配置。", true);
+                    return;
+                }
+
+                string executablePath = Path.GetDirectoryName(Application.ExecutablePath);
+                string allYamlPath = Path.Combine(executablePath, "output", "all.yaml");
+                if (!File.Exists(allYamlPath))
+                {
+                    Log("跳过 nodes.yaml 上传：未找到 output\\all.yaml。", true);
+                    return;
+                }
+
+                string yamlContent = File.ReadAllText(allYamlPath, Encoding.UTF8);
+                string normalizedContent = yamlContent.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+                if (!normalizedContent.StartsWith("proxies:", StringComparison.Ordinal))
+                {
+                    Log("跳过 nodes.yaml 上传：all.yaml 不包含预期的 proxies: 根节点，避免上传错误内容。", true);
+                    return;
+                }
+
+                string apiBase = string.IsNullOrWhiteSpace(textBox4.Text)
+                    ? "https://api.github.com"
+                    : textBox4.Text.Trim().TrimEnd('/');
+                string apiUrl = apiBase + "/gists/" + Uri.EscapeDataString(gistId);
+
+                JObject payload = new JObject
+                {
+                    ["files"] = new JObject
+                    {
+                        ["nodes.yaml"] = new JObject
+                        {
+                            ["content"] = yamlContent
+                        }
+                    }
+                };
+
+                using (HttpClient client = new HttpClient())
+                using (HttpRequestMessage request = new HttpRequestMessage(new HttpMethod("PATCH"), apiUrl))
+                {
+                    client.Timeout = TimeSpan.FromSeconds(30);
+                    request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+                    request.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+                    request.Headers.TryAddWithoutValidation("User-Agent", "SubsCheck-Win-GUI");
+                    request.Content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
+
+                    using (HttpResponseMessage response = await client.SendAsync(request))
+                    {
+                        string responseBody = await response.Content.ReadAsStringAsync();
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            Log($"上传 nodes.yaml 到 Gist 失败：HTTP {(int)response.StatusCode} {response.ReasonPhrase}，{responseBody}", true);
+                            return;
+                        }
+                    }
+                }
+
+                Log("nodes.yaml 已成功上传到 Gist（仅包含 proxies: 节点列表）。");
+            }
+            catch (Exception ex)
+            {
+                Log("上传 nodes.yaml 到 Gist 时发生错误：" + ex.Message, true);
+            }
+            finally
+            {
+                gistNodesUploadInProgress = false;
+            }
+        }
+
         private void SubsCheckProcess_OutputDataReceived(object sender, DataReceivedEventArgs e)
         {
             if (!string.IsNullOrEmpty(e.Data))
@@ -1378,6 +1482,8 @@ namespace subs_check.win.gui
                         // 提取完整的下次检查时间信息
                         int startIndex = cleanText.IndexOf("下次检查时间:");
                         nextCheckTime = cleanText.Substring(startIndex);
+                        // 检测周期结束后，将本轮节点列表额外上传为 Gist 的 nodes.yaml。
+                        UploadNodesYamlToGistAsync();
                     }
 
                     if (!cleanText.StartsWith("[GIN]"))
