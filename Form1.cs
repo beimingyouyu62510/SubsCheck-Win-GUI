@@ -1467,7 +1467,7 @@ namespace subs_check.win.gui
                         int startIndex = cleanText.IndexOf("下次检查时间:");
                         nextCheckTime = cleanText.Substring(startIndex);
                         // 检测周期结束后，将本轮节点列表额外上传为 Gist 的 nodes.yaml。
-                        var nodesUploadTask = UploadNodesYamlToGistAsync();
+                        UploadNodesYamlToGistAsync();
                     }
 
                     if (!cleanText.StartsWith("[GIN]"))
