@@ -1399,7 +1399,6 @@ namespace subs_check.win.gui
 
                 JObject payload = new JObject
                 {
-                    ["description"] = "Configuration",
                     ["files"] = new JObject
                     {
                         ["nodes.yaml"] = new JObject
