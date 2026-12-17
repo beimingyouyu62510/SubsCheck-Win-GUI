@@ -868,16 +868,32 @@ namespace subs_check.win.gui
                             string latestVersion = result.Item1;
                             JArray assets = result.Item2;
                             Log($"subs-check.exe 最新版本为: {latestVersion} ");
-                            // 查找Windows i386版本的资源
-                            string downloadUrl = null;
+                            // 根据 Windows 系统架构选择内核资源。
+                            // 64 位系统优先使用 x86_64，并兼容仍提供 i386 资源的旧版内核；
+                            // 32 位系统只使用 i386，避免下载无法运行的 64 位程序。
+                            string[] preferredAssetNames = Environment.Is64BitOperatingSystem
+                                ? new[] { "subs-check_Windows_x86_64.zip", "subs-check_Windows_i386.zip" }
+                                : new[] { "subs-check_Windows_i386.zip" };
 
-                            foreach (var asset in assets)
+                            string downloadUrl = null;
+                            string selectedAssetName = null;
+
+                            foreach (string assetName in preferredAssetNames)
                             {
-                                if (asset["name"].ToString() == "subs-check_Windows_i386.zip")
+                                var matchingAsset = assets.FirstOrDefault(asset =>
+                                    string.Equals((string)asset["name"], assetName, StringComparison.OrdinalIgnoreCase));
+
+                                if (matchingAsset != null)
                                 {
-                                    downloadUrl = asset["browser_download_url"].ToString();
+                                    downloadUrl = (string)matchingAsset["browser_download_url"];
+                                    selectedAssetName = assetName;
                                     break;
                                 }
+                            }
+
+                            if (downloadUrl != null)
+                            {
+                                Log($"已选择适用于当前系统的内核资源: {selectedAssetName}");
                             }
 
                             if (downloadUrl != null)
