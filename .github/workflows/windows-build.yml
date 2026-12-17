@@ -29,7 +29,7 @@ jobs:
       - name: Package application
         shell: pwsh
         run: |
-          $source = 'subs-check.win.gui/bin/Release'
+          $source = 'bin/Release'
           if (!(Test-Path "$source/subs-check.win.gui.exe")) { throw 'Build output executable was not found.' }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $version = if ($env:GITHUB_REF -like 'refs/tags/*') { $env:GITHUB_REF_NAME } else { "build-$($env:GITHUB_RUN_NUMBER)" }
