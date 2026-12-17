@@ -41,19 +41,19 @@ jobs:
       - name: Package Windows application
         shell: pwsh
         run: |
-          $out = "subs-check.win.gui\bin\Release"
+          $out = "bin\Release"
           if (!(Test-Path "$out\subs-check.win.gui.exe")) {
             throw "Build output executable was not found."
           }
           New-Item -ItemType Directory -Force -Path "package" | Out-Null
           Copy-Item "$out\*" "package\" -Recurse -Force
-          Compress-Archive -Path "package\*" -DestinationPath "SubsCheck-Win-GUI-Windows-x64.zip" -Force
+          Compress-Archive -Path "package\*" -DestinationPath "SubsCheck-Win-GUI-Windows.zip" -Force
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SubsCheck-Win-GUI-Windows-x64
-          path: SubsCheck-Win-GUI-Windows-x64.zip
+          name: SubsCheck-Win-GUI-Windows
+          path: SubsCheck-Win-GUI-Windows.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -63,5 +63,5 @@ jobs:
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
           name: SubsCheck-Win-GUI ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
-          files: SubsCheck-Win-GUI-Windows-x64.zip
+          files: SubsCheck-Win-GUI-Windows.zip
           generate_release_notes: true
